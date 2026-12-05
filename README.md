@@ -185,3 +185,24 @@ KFLOOD_KTSUNAMI_API=http://127.0.0.1:18380
 KFLOOD_KMORIDO_API=http://127.0.0.1:18312
 KFLOOD_KRISKAREA_API=http://127.0.0.1:18311
 ```
+
+## AI に読ませる窓口（MCP）
+
+`kflood_mcp.py` は、Claude Code・Claude Desktop・Codex などの AI から判定を呼ぶための MCP サーバーです
+（stdio・Python 標準ライブラリだけ）。中身は kflood の HTTP API（`/api/juyo`・`/api/check`）を呼ぶだけで、
+**判定は kflood が決めたもの**です。AI が結論を書き換えたり、判定できない項目を「該当なし」と言い換えたりしないよう、
+判定できない項目は `judged=false` で返します。書き込む口はありません。
+
+| 道具 | 返すもの |
+|---|---|
+| `juyo_check` | 重要事項説明の災害項目（一号〜三号の二）を根拠条文・データ時点つきで。盛土規制・災害危険区域の参考も |
+| `hazard_check` | 洪水（想定最大規模・計画規模・浸水継続時間・家屋倒壊等氾濫想定区域）・内水・高潮と海抜、行動の目安 |
+
+```
+claude mcp add kflood -- python3 /path/to/kflood/kflood_mcp.py
+# kflood が別のサーバーにあるとき
+claude mcp add kflood -e KFLOOD_API=http://<サーバー>:18386/ -- python3 /path/to/kflood/kflood_mcp.py
+```
+
+物件の一覧を渡して「重説の災害項目の下ごしらえ表を作って」「当社データなしの項目と、確かめる窓口を並べて」
+といった使い方をします。最終的な内容は宅地建物取引士が判断します。

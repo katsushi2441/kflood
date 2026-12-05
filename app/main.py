@@ -25,6 +25,7 @@ import json
 import os
 import re
 import time
+import urllib.parse
 from datetime import date, datetime
 
 import psycopg2
@@ -1328,6 +1329,30 @@ def juyo(request: Request, q: str = ''):
     jy = build_juyo(res, sib)
     return page(request, 'juyo.html', res=res, jy=jy,
                 checked_at=datetime.now().strftime('%Y年%m月%d日 %H:%M'))
+
+
+@app.get('/api/juyo')
+def api_juyo(request: Request, q: str = ''):
+    """/juyo と同じ判定を JSON で返す（kflood_mcp.py が呼ぶ・2026-12-05）。
+
+    **重要事項説明そのものではなく、調査の下ごしらえ。** 判定できない項目は verdict を「当社データなし」「取得できず」「確認できない」で返し、
+    「該当なし」にはしない（judged=false）。説明に使う図面は自治体のもの。
+    """
+    if limited(client_ip(request)):
+        raise HTTPException(429, '短時間に多くの判定が行われました。1分ほど待ってから再度お試しください')
+    ensure_ready()
+    res = check_query(q)
+    sib = siblings.probe_juyo(res.get('lat'), res.get('lon'))
+    jy = build_juyo(res, sib)
+    return JSONResponse(dict(
+        query=res.get('query'), address=res.get('address') or res.get('title'), lat=res.get('lat'), lon=res.get('lon'),
+        checked_at=res.get('checked_at'), items=jy['rows'], reference=jy['ref'],
+        page=PUBLIC_BASE + '/juyo?' + urllib.parse.urlencode({'q': q}),
+        note='重要事項説明の災害項目（宅地建物取引業法施行規則 第16条の4の3）の調査の下ごしらえで、重要事項説明そのものではない。'
+             'judged=false の項目は当社では判定していない（該当なしという意味ではない）。'
+             '水害ハザードマップの所在地は、自治体が作成した水害ハザードマップそのもので説明すること。'
+             '住所の座標は町丁目の代表点なので、区域の境目の近くは地番で確かめること。'),
+        headers={'Cache-Control': 'no-store'})
 
 
 @app.get('/timeline', response_class=HTMLResponse)
