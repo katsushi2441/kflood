@@ -104,3 +104,28 @@ def test_stale_is_treated_as_live_but_labelled():
     """前回値（stale）でも判断は出す。画面側で「前回取得できた値」と断る。"""
     nw = _build_now()(_res(status='stale', items=[_item(4, '避難指示')]), _tl(LEAVE), {})
     assert nw['state'] == 'alert' and nw['level'] == 4
+
+
+def _res_area(status='ok', items=(), nearby=()):
+    """東京都・千葉県・神奈川県・静岡県の形（学区は無く、place に町丁目・市区町村が入る）。"""
+    al = dict(status=status, gakku=None, place='東京都江戸川区', scope='area', items=list(items),
+              max_level=(max(i['level'] for i in items) if items else None), nearby=list(nearby),
+              fetched_at='2026-09-18 07:00', source='東京都', source_url='https://example.invalid/')
+    return dict(alert=al)
+
+
+def test_area_alert_reaches_headline():
+    """名古屋市以外でも、取り込めた発令を見出しに使う（学区が無いだけで no_area にしない）。"""
+    nw = _build_now()(_res_area(items=[_item(4, '避難指示', '小松川一丁目')]), _tl(LEAVE), {})
+    assert nw['level'] == 4 and '東京都江戸川区' in nw['headline'] and '避難指示' in nw['headline']
+
+
+def test_area_calm_mentions_nearby():
+    """自分の町丁目に出ていなくても、同じ市区町村の発令は知らせる。"""
+    nw = _build_now()(_res_area(nearby=[_item(3, '高齢者等避難', '平井一丁目')]), _tl(), {})
+    assert nw['state'] == 'calm' and '平井一丁目' in nw['detail']
+
+
+def test_area_unavailable_is_not_no_alert():
+    nw = _build_now()(_res_area(status='unavailable'), _tl(), {})
+    assert nw['state'] == 'unknown' and '発令が無いという意味ではありません' in nw['detail']

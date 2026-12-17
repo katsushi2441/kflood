@@ -675,8 +675,9 @@ async def api_batch(request: Request, file: UploadFile = File(...)):
         raise HTTPException(413, f'1回の一括判定は{BATCH_MAX}行までです（{len(body)}行）')
     out = io.StringIO()
     w = csv.writer(out)
-    w.writerow(['入力', '判定に使った住所', '洪水 想定最大規模 浸水深', '洪水 計画規模 浸水深', '浸水継続時間', '家屋倒壊等氾濫想定区域',
-                '内水 浸水深(m)', '内水 継続時間', '海抜(m)', '判定', '注意', 'データ時点', '学区', 'いまの避難情報'])
+    head = ['入力', '判定に使った住所', '洪水 想定最大規模 浸水深', '洪水 計画規模 浸水深', '浸水継続時間', '家屋倒壊等氾濫想定区域',
+            '内水 浸水深(m)', '内水 継続時間', '海抜(m)', '判定', '注意', 'データ時点', '学区・地区', 'いまの避難情報']
+    w.writerow(head)
     for r in body:
         q = (r[col] if col < len(r) else '').strip()
         if not q:
@@ -684,7 +685,9 @@ async def api_batch(request: Request, file: UploadFile = File(...)):
         try:
             res = check_query(q)
         except HTTPException as e:
-            w.writerow([q, '', '', '', '', '', '', '', '', f'エラー: {e.detail}', '', ''])
+            row = [''] * len(head)   # エラーの行も見出しと同じ列数にする（列がずれると表計算で読み違える）
+            row[0], row[head.index('判定')] = q, f'エラー: {e.detail}'
+            w.writerow(row)
             continue
         nat, nai = res['national'], res['naisui']
         status = {'inside': '洪水浸水想定区域内', 'outside': '洪水区域外', 'uncovered': '洪水データ未収録'}[nat['status']]
@@ -693,9 +696,9 @@ async def api_batch(request: Request, file: UploadFile = File(...)):
                     nai['depth_m'] if nai['depth_m'] is not None else ('' if nai['status'] == 'uncovered' else '想定なし'),
                     nai['minutes_label'] or '', res['elevation']['m'] if res.get('elevation') else '',
                     status, ' / '.join(res['notes']), ' / '.join(sorted({d['vintage'] for d in res['datasets']})),
-                    (res['alert']['gakku']['ward'] + res['alert']['gakku']['name']) if res['alert'].get('gakku') else '',
+                    res['alert'].get('place') or ((res['alert']['gakku']['ward'] + res['alert']['gakku']['name']) if res['alert'].get('gakku') else ''),
                     ('; '.join(f"レベル{i['level']} {i['label']}（{i['target']}）" for i in res['alert']['items']) if res['alert']['items'] else
-                     ('発令なし' if res['alert']['status'] in ('ok', 'stale') and res['alert'].get('gakku') else ('取得不可' if res['alert']['status'] == 'unavailable' else '')))])
+                     ('発令なし' if res['alert']['status'] in ('ok', 'stale') and (res['alert'].get('gakku') or res['alert'].get('place')) else ('取得不可' if res['alert']['status'] == 'unavailable' else '')))])
         time.sleep(0.2)   # 地理院APIへの負荷を抑える
     data = ('﻿' + out.getvalue()).encode('utf-8')
     fn = f'kflood_batch_{datetime.now():%Y%m%d_%H%M}.csv'
@@ -1042,18 +1045,27 @@ def build_now(res, tl, hh):
     leave = tl['policy'].startswith('立退き') or tl['policy'].startswith('早めの立退き')
     lv = al.get('max_level') if items else None
 
-    if not al.get('gakku'):
+    # 名古屋市は学区、東京都・千葉県・神奈川県・静岡県は都県の集約から町丁目・地区で引く。
+    # どちらも place（表示用の場所名）に入るので、学区の有無ではなく place で見る。
+    area = al.get('place') or (f"{al['gakku']['ward']}{al['gakku']['name']}学区" if al.get('gakku') else None)
+    if not area:
         return dict(state='no_area', level=None, headline='この住所の自治体は、発令をまだ取り込んでいません',
                     detail='いま出ている避難情報は、お住まいの市区町村の発表でご確認ください。'
                            'このページの下にある「この場所の想定」と「とるべき行動」は、いつでも使えます。',
                     acts=[], leave=leave)
-    area = f"{al['gakku']['ward']}{al['gakku']['name']}学区"
     if not live_ok:
         return dict(state='unknown', level=None, headline=f'{area}の避難情報を取得できませんでした',
-                    detail='**発令が無いという意味ではありません。** 市の配信に接続できなかっただけです。'
+                    detail='**発令が無いという意味ではありません。** 配信元に接続できなかっただけです。'
                            '市区町村の発表・防災無線・テレビで確かめてください。',
                     acts=[], leave=leave)
     if not items:
+        near = al.get('nearby') or []
+        if near:
+            n0 = near[0]
+            return dict(state='calm', level=None, headline=f'いま{area}のこの場所に、警戒レベル3〜5の発令はありません',
+                        detail=f"ただし同じ市区町村の「{n0['target']}」に 警戒レベル{n0['level']}・{n0['label']} が出ています。"
+                               '自分の地区が対象か、市区町村の発表でも確かめてください。',
+                        acts=[], leave=leave)
         return dict(state='calm', level=None, headline=f'いま{area}に、警戒レベル3〜5の発令はありません',
                     detail='いまは平時です。下の「とるべき行動」を読んで、避難先と持ち出す物を決めておいてください。'
                            '発令されてから調べ始めると間に合いません。',

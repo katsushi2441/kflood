@@ -46,6 +46,8 @@ def test_timeline_policy():
     assert build_timeline(_res(collapse=True), {})['policy'].startswith('立退き')
     assert build_timeline(_res(max_rank=3), {})['policy'].startswith('立退き')
     assert build_timeline(_res(max_rank=2, dur=4), {})['policy'].startswith('立退き')          # 3日以上
+    assert codes.LONG_DURATION_RANK == 4 and codes.DURATION_RANK[4].startswith('72時間以上')  # 3日以上だけを立退きの理由にする
+    assert not build_timeline(_res(max_rank=2, dur=3), {'upper_floor': 1})['policy'].startswith('立退き')  # 24〜72時間は3日未満
     assert build_timeline(_res(max_rank=2, dur=1), {'upper_floor': 1})['policy'].startswith('早めの立退き')
     assert build_timeline(_res(max_rank=1), {})['policy'].startswith('立退き')                  # 上階なし
     assert build_timeline(_res(naisui=0.8), {})['policy'].startswith('外出を避け')
