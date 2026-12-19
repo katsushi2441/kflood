@@ -14,12 +14,32 @@
 
 外部の有料APIは使いません。ランニングコストはサーバー代だけです。
 
+## 0. 取得する
+
+```bash
+git clone https://github.com/katsushi2441/kflood.git
+cd kflood
+```
+
 ## 1. データベースを立てる
 
 ```bash
-cd kflood
 cp .env.example .env      # KFLOOD_PG_DIR を別ディスクにするならここで
 docker compose up -d
+```
+
+コンテナ名は `kflood-db` に固定です（`docker-compose.yml` の `container_name`）。同じ名前のコンテナが既にある機械では、
+`docker-compose.yml` の `container_name` を別の名前に変えてから起動してください。
+
+### `.env` はシェルに読み込んでから使う
+
+取り込みスクリプトと手で起動するアプリは、`.env` を**自分では読みません**（シェルの環境変数を読みます）。
+読み込まないと、`.env` でポートやパスワードを変えても既定値（DB `127.0.0.1:55434`）につながり、
+`KFLOOD_A31_PREFIX` も旧版の既定値 `A31-22` のままになって `/healthz` の `flood_vintage` が `null` になります。
+以降の手順は、同じ端末で一度これを実行してから進めてください（systemd で常駐させる場合は unit の `EnvironmentFile=` が読みます）。
+
+```bash
+set -a; . ./.env; set +a
 ```
 
 PostGIS が `127.0.0.1:55434` で起動します。パスワードは `KFLOOD_DB_PASS` で変えられます（既定 `kflood_local`）。
@@ -42,6 +62,12 @@ python3 -m venv .venv
 .venv/bin/python scripts/load_nagoya_naisui.py
 ```
 
+2メッシュの取り込みは、2026-12-19 の実測で約13分・配布 zip 約160MB・DB 約0.9GB（洪水 2,036,464 面）でした。
+
+`load_nagoya_naisui.py` は、名古屋市の配布元（nui-ngy-bosai.jp）に接続できないと各データに「失敗」と出し、
+最後に `合計 0 面` と表示して**正常終了します**（2026-12-19 の検証では配布元が応答せず、この状態でした）。
+終わったら出力の面数を必ず確かめ、0 面なら時間を置いて再実行してください。内水が入るまで、判定結果の `naisui` は `uncovered`（未収録）のままです。
+
 全国分は次のとおりです。回線にもよりますが 1〜2 時間かかります。途中で止めても再実行すれば続きから入ります。
 
 ```bash
@@ -63,10 +89,12 @@ python3 -m venv .venv
 ## 4. 起動する
 
 ```bash
+set -a; . ./.env; set +a     # まだなら。KFLOOD_A31_PREFIX などを渡すため
 .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 18386
 ```
 
-常駐させる場合は `systemd/kflood.service` を使います（パスは環境に合わせて直してください）。
+常駐させる場合は `systemd/kflood.service` を使います。中の `WorkingDirectory`・`EnvironmentFile`・`ExecStart` は配布元の設置場所のパスなので、
+`git clone` した場所に直してからコピーしてください。
 
 ```bash
 cp systemd/kflood.service ~/.config/systemd/user/
@@ -78,10 +106,16 @@ systemctl --user enable --now kflood.service
 
 ```bash
 curl http://127.0.0.1:18386/healthz
-curl 'http://127.0.0.1:18386/api/check?q=愛知県名古屋市中川区富田町大字千音寺'
+curl -G 'http://127.0.0.1:18386/api/check' --data-urlencode 'q=愛知県名古屋市中川区富田町大字千音寺'
 ```
 
-取り込んだメッシュ数・面数・データ時点が返れば成功です。
+日本語の住所は `-G --data-urlencode` で渡してください。URL にそのまま書くと、アプリが `Invalid HTTP request received.` として受け付けません。
+
+`/healthz` に取り込んだメッシュ数（`flood_meshes`）・面数（`flood_polygons`）・データ時点（`flood_vintage`）が返れば成功です。
+`flood_vintage` が `null` なら `KFLOOD_A31_PREFIX` が渡っていません（1. の `.env` の読み込みを確認）。
+
+5236・5237 を取り込んだ場合、上の住所では `"national":{"status":"inside", ... "max":{"rank":2,"label":"0.5m以上3.0m未満"...}` と
+浸水継続時間が返ります。取り込んでいない地域（例: 東京都）の住所は `"status":"uncovered"`（未収録）になります。
 
 ## 6. レンタルサーバーから公開する（任意）
 

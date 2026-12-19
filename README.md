@@ -79,9 +79,10 @@
 ```bash
 docker compose up -d                              # PostGIS（データ実体は KFLOOD_PG_DIR で別ディスクに置ける）
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python scripts/load_a31.py 5236 5237    # 1次メッシュ指定（名古屋周辺）
-.venv/bin/python scripts/load_a31.py 23           # 都道府県コード
-.venv/bin/python scripts/load_a31.py all          # 全国（数十分）
+set -a; . ./.env; set +a                          # スクリプトとアプリは .env を自分で読まない
+.venv/bin/python scripts/load_a31b.py 5236 5237   # 1次メッシュ指定（名古屋周辺）
+.venv/bin/python scripts/load_a31b.py 23          # 都道府県コード
+.venv/bin/python scripts/load_a31b.py all         # 全国（1〜2時間）。旧版 A31 の load_a31.py は過去の再現用
 .venv/bin/python scripts/load_nagoya_naisui.py    # 名古屋市 内水
 .venv/bin/python scripts/load_tokyo_naisui.py     # 東京都 浸水予想区域図（点群1,639万点・約20分）
 .venv/bin/python scripts/load_a49_takashio.py     # 高潮 A49（東京都・千葉県）
@@ -89,8 +90,10 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python scripts/load_gsi_naisui_tiles.py --pref 14  # 神奈川県 内水（重ねるHM）
 .venv/bin/python scripts/load_nagoya_gakku.py     # 名古屋市 学区線（いまの避難情報に使う）
 systemctl --user enable --now kflood.service      # または .venv/bin/uvicorn app.main:app --port 18386
-curl 'http://127.0.0.1:18386/api/check?q=愛知県名古屋市中川区富田町大字千音寺'
+curl -G 'http://127.0.0.1:18386/api/check' --data-urlencode 'q=愛知県名古屋市中川区富田町大字千音寺'
 ```
+
+詳しい設置手順は `docs/SETUP.md` にあります。
 
 `ogr2ogr`（GDAL）が必要です（Ubuntu: `apt install gdal-bin`）。A31 の GeoJSON は GDAL がストリーミングで読めるため、
 431MB のファイルを 16 秒・常駐メモリ 120MB で取り込めます（2026-09-08 実測）。
