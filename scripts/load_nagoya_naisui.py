@@ -174,13 +174,18 @@ def main():
     a = ap.parse_args()
     psql(DDL, fetch=False)
     total = 0
+    failed = []
     for key, ds in DATASETS.items():
         print(f'== {ds["name"]}')
         try:
             total += load(key, ds, force=a.force)
         except Exception as e:  # noqa: BLE001
             print(f'  {key}: 失敗 {e}', file=sys.stderr)
+            failed.append(key)
     print(f'\n合計 {total:,} 面')
+    if failed:
+        # 配布元に届かないなどで入らなかったものがある。0面のまま成功に見せない
+        sys.exit(f'取り込めなかったもの: {", ".join(failed)}（配布元 {CATALOG} に届くか確かめて、もう一度実行してください）')
 
 
 if __name__ == '__main__':
