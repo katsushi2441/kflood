@@ -16,7 +16,7 @@ A31b（洪水浸水想定区域・1次メッシュ単位）は**市区町村コ�
   ・自治体版・県版（muni_flood_*: 名古屋市 R8・愛知県の県管理河川）が当たる場所は、国と**深い方**
   ・1次メッシュが無い場所（meshes に当たらない）は「未収録」として別に数える（区域外と混ぜない）
 
-  cd /home/kojima/work/kflood
+  cd kflood
   systemd-run --user --scope -p MemoryMax=8G .venv/bin/python scripts/build_muni_stats.py
 """
 import collections
@@ -28,8 +28,10 @@ import time
 import psycopg2
 from psycopg2.extras import execute_values
 
-KREFUGE_DB = '/home/kojima/work/krefuge/data/krefuge.db'
-sys.path.insert(0, '/home/kojima/work/krefuge/scripts')
+# Kurage 避難所マップ（krefuge）を並べて取得しておく。別の場所なら KFLOOD_KREFUGE_DIR で指定
+_KREFUGE_DIR = os.environ.get('KFLOOD_KREFUGE_DIR', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'krefuge'))
+KREFUGE_DB = os.path.join(_KREFUGE_DIR, 'data', 'krefuge.db')
+sys.path.insert(0, os.path.join(_KREFUGE_DIR, 'scripts'))
 from muni import PREFS, extract, load_canon  # noqa: E402  krefuge の市区町村判定をそのまま使う（重複実装しない）
 
 DB = dict(host='127.0.0.1', port=int(os.environ.get('KFLOOD_DB_PORT', '55434')), dbname='kflood',
